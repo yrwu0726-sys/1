@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>Vibe Coding: Parametric Linkage</title>
+    <style>
+        body { background: #0f0f0f; color: #00ff9d; font-family: 'Courier New', monospace; display: flex; }
+        #controls { width: 300px; padding: 20px; border-right: 1px solid #333; }
+        #canvas-container { flex-grow: 1; display: flex; justify-content: center; align-items: center; position: relative; }
+        svg { border: 1px solid #222; background: #111; max-width: 90%; max-height: 90%; }
+        .link { stroke: #00ff9d; stroke-width: 3; stroke-linecap: round; }
+        .joint { fill: #fff; stroke: #00ff9d; stroke-width: 2; }
+        .trace { stroke: #ff0055; stroke-width: 1; fill: none; opacity: 0.6; }
+        input { width: 100%; margin-bottom: 15px; }
+        label { font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+    </style>
+</head>
+<body>
+
+<div id="controls">
+    <h2>GENERATIVE LINKAGE</h2>
+    <hr/>
+    <label>L1 (Base): <span id="v1">200</span></label>
+    <input type="range" id="l1" min="50" max="400" value="200">
+    
+    <label>L2 (Crank): <span id="v2">80</span></label>
+    <input type="range" id="l2" min="20" max="200" value="80">
+    
+    <label>L3 (Coupler): <span id="v3">250</span></label>
+    <input type="range" id="l3" min="50" max="400" value="250">
+    
+    <label>L4 (Rocker): <span id="v4">200</span></label>
+    <input type="range" id="l4" min="50" max="400" value="200">
+    
+    <button onclick="exportSVG()" style="padding: 10px; width: 100%; cursor: pointer;">EXPORT SVG</button>
+</div>
+
+<div id="canvas-container">
+    <svg id="viewport" viewBox="0 0 800 600">
+        <path id="trace-path" class="trace" d="" />
+        <line id="link1" class="link" style="stroke: #444; stroke-dasharray: 5;" />
+        <line id="link2" class="link" />
+        <line id="link3" class="link" />
+        <line id="link4" class="link" />
+        <circle id="j1" class="joint" r="5" />
+        <circle id="j2" class="joint" r="5" />
+        <circle id="j3" class="joint" r="5" />
+        <circle id="j4" class="joint" r="5" />
+    </svg>
+</div>
+
+<script>
+    const state = { theta: 0 };
+    const inputs = ['l1', 'l2', 'l3', 'l4'];
+    
+    function solve() {
+        const l1 = +document.getElementById('l1').value;
+        const l2 = +document.getElementById('l2').value;
+        const l3 = +document.getElementById('l3').value;
+        const l4 = +document.getElementById('l4').value;
+        
+        // 更新 UI 數值
+        inputs.forEach(id => document.getElementById('v' + id[1]).innerText = document.getElementById(id).value);
+
+        const x0 = 300, y0 = 300; // 機架起點
+        const x1 = x0 + l1, y1 = y0; // 機架終點
+        
+        // 曲柄位置
+        const x2 = x0 + l2 * Math.cos(state.theta);
+        const y2 = y0 + l2 * Math.sin(state.theta);
+
+        // 使用餘弦定理求交點 (求解連桿與搖桿的接點)
+        const d = Math.sqrt((x1 - x2)**2 + (y1 - y2)**2);
+        
+        if (d > l3 + l4 || d < Math.abs(l3 - l4)) return null; // 無解狀態（卡死）
+
+        const a = (l3**2 - l4**2 + d**2) / (2 * d);
+        const h = Math.sqrt(Math.max(0, l3**2 - a**2));
+        const x2_ = x2 + a * (x1 - x2) / d;
+        const y2_ = y2 + a * (y1 - y2) / d;
+
+        // 這裡只取一個解（肘部向上或向下）
+        const x3 = x2_ - h * (y1 - y2) / d;
+        const y3 = y2_ + h * (x1 - x2) / d;
+
+        return { p0: [x0,y0], p1: [x1,y1], p2: [x2,y2], p3: [x3,y3] };
+    }
+
+    function update() {
+        state.theta += 0.05;
+        const res = solve();
+        if (res) {
+            const { p0, p1, p2, p3 } = res;
+            updateLine('link1', p0, p1);
+            updateLine('link2', p0, p2);
+            updateLine('link3', p2, p3);
+            updateLine('link4', p3, p1);
+            ['j1','j2','j3','j4'].forEach((id, i) => {
+                const p = [p0, p1, p2, p3][i];
+                const c = document.getElementById(id);
+                c.setAttribute('cx', p[0]); c.setAttribute('cy', p[1]);
+            });
+        }
+        requestAnimationFrame(update);
+    }
+
+    function updateLine(id, p1, p2) {
+        const l = document.getElementById(id);
+        l.setAttribute('x1', p1[0]); l.setAttribute('y1', p1[1]);
+        l.setAttribute('x2', p2[0]); l.setAttribute('y2', p2[1]);
+    }
+
+    function exportSVG() {
+        const svgData = document.getElementById('viewport').outerHTML;
+        const blob = new Blob([svgData], {type: "image/svg+xml;charset=utf-8"});
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "linkage_design.svg";
+        link.click();
+    }
+
+    update();
+</script>
+</body>
+</html>
